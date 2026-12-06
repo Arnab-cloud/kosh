@@ -1,19 +1,19 @@
 openapi: 3.1.0
 info:
-  title: Notes API
+  title: kosh API
   version: 1.0.0
   description: >
     Backend contract for the personal notes app. Single-user, bearer-token
     protected. Errors use RFC 9457 problem details.
 servers:
-  - url: https://notes-api.arnabsantra.dev
+  - url: https://kosh-api.arnabsantra.dev
     description: Production
   - url: http://localhost:8080
     description: Local development
 security:
   - bearerAuth: []
 tags:
-  - name: Notes
+  - name: kosh
   - name: Health
 
 paths:
