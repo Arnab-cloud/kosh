@@ -1,0 +1,63 @@
+version: '3'
+
+# Each of backend/ and frontend/ owns its own Taskfile.yml defining at least:
+# dev, build, test, lint, gen. The root only aggregates them.
+includes:
+  backend:
+    taskfile: ./backend
+    optional: true
+  frontend:
+    taskfile: ./frontend
+    optional: true
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - task --list
+
+  dev:
+    desc: Run backend and frontend together
+    deps: [backend:dev, frontend:dev]
+
+  build:
+    desc: Build everything
+    deps: [backend:build, frontend:build]
+
+  test:
+    desc: Run all tests
+    deps: [backend:test, frontend:test]
+
+  lint:
+    desc: Lint everything, including the contract
+    deps: [api:lint, backend:lint, frontend:lint]
+
+  gen:
+    desc: Regenerate API clients and server stubs from api/openapi.yaml
+    deps: [backend:gen, frontend:gen]
+
+  api:lint:
+    desc: Lint the OpenAPI contract
+    cmds:
+      - npx --yes @redocly/cli@latest lint api/openapi.yaml
+
+  mock:
+    desc: Serve a mock API from the spec on http://localhost:4010
+    cmds:
+      - npx --yes @stoplight/prism-cli mock api/openapi.yaml -p 4010
+
+  db:up:
+    desc: Start local Postgres
+    cmds:
+      - docker compose up -d db
+
+  db:down:
+    desc: Stop local Postgres (data kept)
+    cmds:
+      - docker compose down
+
+  db:reset:
+    desc: Wipe local Postgres data and restart
+    cmds:
+      - docker compose down -v
+      - docker compose up -d db

@@ -1,0 +1,28 @@
+# env (keep examples)
+.env
+.env.*
+!.env.example
+
+# frontend
+node_modules/
+dist/
+coverage/
+.vite/
+
+# backend
+bin/
+target/
+*.exe
+*.test
+*.out
+
+# tooling / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+tmp/
+*.log
+
+# for now
+.github/

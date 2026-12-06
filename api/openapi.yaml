@@ -1,0 +1,320 @@
+openapi: 3.1.0
+info:
+  title: Notes API
+  version: 1.0.0
+  description: >
+    Backend contract for the personal notes app. Single-user, bearer-token
+    protected. Errors use RFC 9457 problem details.
+servers:
+  - url: https://notes-api.arnabsantra.dev
+    description: Production
+  - url: http://localhost:8080
+    description: Local development
+security:
+  - bearerAuth: []
+tags:
+  - name: Notes
+  - name: Health
+
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      summary: Liveness and database check
+      description: Public. Runs a trivial database query (e.g. SELECT 1).
+      security: []
+      responses:
+        "200":
+          description: Service and database are reachable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "503":
+          description: Database unreachable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+
+  /v1/notes:
+    get:
+      tags: [Notes]
+      operationId: listNotes
+      summary: List and search notes
+      parameters:
+        - name: q
+          in: query
+          description: Case-insensitive fuzzy search on note title.
+          schema:
+            type: string
+            maxLength: 100
+        - name: page
+          in: query
+          description: 1-based page number.
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          description: Maximum records per page.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: sort
+          in: query
+          description: >
+            Comma-separated sort fields (updatedAt, title). Prefix a field
+            with '-' for descending. Duplicate fields are rejected.
+          schema:
+            type: string
+            default: "-updatedAt"
+            pattern: "^-?(updatedAt|title)(,-?(updatedAt|title))*$"
+          examples:
+            newestFirst:
+              value: "-updatedAt"
+            titleThenNewest:
+              value: "title,-updatedAt"
+      responses:
+        "200":
+          description: A page of notes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NoteList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Notes]
+      operationId: createNote
+      summary: Create a note
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteInput"
+      responses:
+        "201":
+          description: Note created.
+          headers:
+            Location:
+              description: URL of the new note.
+              schema:
+                type: string
+                example: /v1/notes/0193a5c2-7c1e-7b1a-9d5e-3f2a8e1c4b60
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedNote"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+
+  /v1/notes/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Notes]
+      operationId: getNote
+      summary: Get a note
+      responses:
+        "200":
+          description: The note.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Notes]
+      operationId: updateNote
+      summary: Replace a note's title and body
+      description: Full replacement. Idempotent. Sets updatedAt on the server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteInput"
+      responses:
+        "204":
+          description: Updated. No content.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+
+  responses:
+    BadRequest:
+      description: Invalid request body, query parameters, or id.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: One or more fields are invalid.
+            errors:
+              - field: title
+                message: must be between 1 and 255 characters
+    Unauthorized:
+      description: Missing or invalid bearer token.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: Note not found.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PayloadTooLarge:
+      description: Request body exceeds the size limit.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+
+  schemas:
+    NoteInput:
+      type: object
+      required: [title]
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        body:
+          type: string
+          default: ""
+          maxLength: 1048576
+          description: Raw markdown.
+
+    CreatedNote:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+
+    Note:
+      type: object
+      required: [id, title, body, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        body:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    NoteSummary:
+      type: object
+      required: [id, title, excerpt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        excerpt:
+          type: string
+          maxLength: 160
+          description: Plain-text preview derived from body by the server.
+        updatedAt:
+          type: string
+          format: date-time
+
+    NoteList:
+      type: object
+      required: [data, limit, currentPage, totalPages, totalItems]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/NoteSummary"
+        limit:
+          type: integer
+        currentPage:
+          type: integer
+        totalPages:
+          type: integer
+          description: 0 when there are no results.
+        totalItems:
+          type: integer
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      required: [title, status]
+      properties:
+        type:
+          type: string
+          default: about:blank
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        errors:
+          type: array
+          description: Field-level validation errors (400 only).
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+              message:
+                type: string

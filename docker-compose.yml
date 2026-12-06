@@ -1,0 +1,14 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: kosh
+      POSTGRES_PASSWORD: kosh
+      POSTGRES_DB: kosh
+    ports:
+      - "5432:5432"
+    volumes:
+      - kosh-db:/var/lib/postgresql/data
+
+volumes:
+  kosh-db:
