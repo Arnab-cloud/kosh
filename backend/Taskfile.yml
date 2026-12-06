@@ -1,0 +1,52 @@
+version: '3'
+
+# Required by AGENTS.md: dev, build, test, lint, gen.
+# Every task pins `dir` to this folder so it behaves the same whether it is run
+# from backend/ or through the root Taskfile (`task backend:dev`).
+
+tasks:
+  dev:
+    desc: Run the API locally (loads backend/.env if present)
+    dir: '{{.TASKFILE_DIR}}'
+    dotenv: ['.env']
+    cmds:
+      - go run ./cmd/server
+
+  build:
+    desc: Build the API binary into backend/bin/
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - go build -trimpath -o bin/kosh-api ./cmd/server
+
+  test:
+    desc: Run unit tests (Postgres integration tests skip unless TEST_DATABASE_URL is set)
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - go test ./...
+
+  test:integration:
+    desc: Run all tests including Postgres ones (start the database first with `task db:up` from the repo root)
+    dir: '{{.TASKFILE_DIR}}'
+    env:
+      TEST_DATABASE_URL: postgres://kosh:kosh@localhost:5432/kosh?sslmode=disable
+    cmds:
+      - go test -count=1 ./...
+
+  lint:
+    desc: go vet and gofmt check
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - go vet ./...
+      - |
+        files=$(gofmt -l .)
+        if [ -n "$files" ]; then
+          echo "These files need gofmt:"
+          echo "$files"
+          exit 1
+        fi
+
+  gen:
+    desc: Nothing to generate yet (handlers are hand-written against api/openapi.yaml)
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - echo "backend has no generated code"

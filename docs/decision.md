@@ -3,7 +3,7 @@
 | Area | Decision |
 |---|---|
 | Frontend | React + Vite + TypeScript SPA, no server-side JS. CodeMirror 6 for the live-preview markdown editor. Keep editor, link parser, and graph as framework-agnostic modules. |
-| Backend | Go or Rust JSON API, separate from the frontend. |
+| Backend | Go JSON API, separate from the frontend. |
 | Database | Postgres on Supabase (free). Schema owned by backend migrations, not Supabase's migration system. RLS enabled on tables with no policies to block the public REST API. |
 | Hosting | Frontend on Cloudflare Pages/Workers, backend on Render free tier, auto-deploy on push to `main`. |
 | Domains | `kosh.arnabsantra.dev` (app), `kosh-api.arnabsantra.dev` (API). |
