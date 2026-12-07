@@ -1,0 +1,19 @@
+# sqlc configuration. Generate with `task backend:gen` (see backend/README.md).
+#
+#   schema  -> the goose migrations (sqlc reads the "Up" part and ignores
+#              "-- +goose Down"), so the migrations stay the single source of
+#              truth for the table definition.
+#   queries -> every SQL statement the application runs lives here.
+#   out     -> generated Go code. Committed, never hand-edited (AGENTS.md rule 3).
+version: "2"
+sql:
+  - engine: "postgresql"
+    schema: "migrations"
+    queries: "internal/store/queries"
+    gen:
+      go:
+        package: "dbgen"
+        out: "internal/store/dbgen"
+        sql_package: "pgx/v5"
+        # Return [] instead of nil when a :many query finds nothing.
+        emit_empty_slices: true

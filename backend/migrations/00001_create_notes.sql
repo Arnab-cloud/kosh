@@ -21,3 +21,20 @@ CREATE INDEX notes_updated_at_idx ON notes (updated_at DESC);
 -- Supabase exposes tables through its public REST API. Enabling RLS with no
 -- policies blocks that path; the backend connects with a role that bypasses RLS.
 ALTER TABLE notes ENABLE ROW LEVEL SECURITY;
+
+-- +goose Down
+
+-- Undo everything Up created, in reverse order.
+--
+-- Dropping the table also drops its indexes and RLS setting; the explicit
+-- DROP INDEX statements keep this file a literal mirror of Up (and make the
+-- intent obvious if an index is ever split into its own migration).
+DROP INDEX IF EXISTS notes_updated_at_idx;
+DROP INDEX IF EXISTS notes_title_trgm_idx;
+DROP TABLE IF EXISTS notes;
+
+-- Up ran CREATE EXTENSION IF NOT EXISTS, so pg_trgm may have existed before
+-- this migration. Dropping it is still the faithful reverse. It is deliberately
+-- NOT "CASCADE": if some other table's index uses pg_trgm the drop fails loudly
+-- instead of silently deleting that index.
+DROP EXTENSION IF EXISTS pg_trgm;

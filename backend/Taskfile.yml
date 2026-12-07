@@ -4,6 +4,11 @@ version: '3'
 # Every task pins `dir` to this folder so it behaves the same whether it is run
 # from backend/ or through the root Taskfile (`task backend:dev`).
 
+vars:
+  # Pinned so everyone (and CI) generates identical code. Bump deliberately,
+  # then run `task backend:gen` and commit the result.
+  SQLC_VERSION: v1.30.0
+
 tasks:
   dev:
     desc: Run the API locally (loads backend/.env if present)
@@ -46,7 +51,47 @@ tasks:
         fi
 
   gen:
-    desc: Nothing to generate yet (handlers are hand-written against api/openapi.yaml)
+    desc: Regenerate internal/store/dbgen from migrations/ and internal/store/queries/ with sqlc
     dir: '{{.TASKFILE_DIR}}'
     cmds:
-      - echo "backend has no generated code"
+      - go run github.com/sqlc-dev/sqlc/cmd/sqlc@{{.SQLC_VERSION}} generate
+
+  gen:check:
+    desc: Fail if the committed sqlc code is out of date (run in CI)
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - task: gen
+      - |
+        if [ -n "$(git status --porcelain -- internal/store/dbgen)" ]; then
+          echo "internal/store/dbgen is out of date. Run 'task backend:gen' and commit the result."
+          git --no-pager diff --stat -- internal/store/dbgen
+          exit 1
+        fi
+
+  migrate:up:
+    desc: Apply pending migrations (loads backend/.env)
+    dir: '{{.TASKFILE_DIR}}'
+    dotenv: ['.env']
+    cmds:
+      - go run ./cmd/migrate up
+
+  migrate:down:
+    desc: Roll back the most recent migration (loads backend/.env)
+    dir: '{{.TASKFILE_DIR}}'
+    dotenv: ['.env']
+    cmds:
+      - go run ./cmd/migrate down
+
+  migrate:status:
+    desc: Show applied and pending migrations (loads backend/.env)
+    dir: '{{.TASKFILE_DIR}}'
+    dotenv: ['.env']
+    cmds:
+      - go run ./cmd/migrate status
+
+  migrate:reset:
+    desc: "DESTRUCTIVE: roll back all migrations. Run as: task backend:migrate:reset -- --yes"
+    dir: '{{.TASKFILE_DIR}}'
+    dotenv: ['.env']
+    cmds:
+      - go run ./cmd/migrate reset {{.CLI_ARGS}}

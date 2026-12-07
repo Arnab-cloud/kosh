@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -553,5 +554,285 @@ func TestSearchUsesTrigramIndex(t *testing.T) {
 	}
 	if !strings.Contains(plan.String(), "notes_title_trgm_idx") {
 		t.Errorf("ILIKE search does not use the trigram index:\n%s", plan.String())
+	}
+}
+
+// ---- case-insensitive search and ordering -----------------------------------
+
+// searchTitles returns the titles (without the run marker) of the matches for q,
+// in the order the store returned them.
+func searchTitles(t *testing.T, s *store.Store, q, marker string, sort ...note.SortField) []string {
+	t.Helper()
+	res, err := s.List(context.Background(), note.ListParams{Query: q, Page: 1, Limit: 100, Sort: sort})
+	if err != nil {
+		t.Fatalf("List(%q): %v", q, err)
+	}
+	var out []string
+	for _, it := range res.Items {
+		if strings.HasSuffix(it.Title, " "+marker) {
+			out = append(out, strings.TrimSuffix(it.Title, " "+marker))
+		}
+	}
+	return out
+}
+
+func TestSearchIsCaseInsensitive(t *testing.T) {
+	s, _ := setup(t)
+	m := uniq(t)
+
+	for _, title := range []string{"Weekly Meeting", "meeting notes", "MEETING AGENDA", "MeEtInG minutes", "Groceries"} {
+		create(t, s, title+" "+m, "")
+	}
+	want := []string{"MEETING AGENDA", "MeEtInG minutes", "Weekly Meeting", "meeting notes"}
+
+	// Every casing of the query finds every casing of the title, on both the
+	// default-sort query and the generic sorted query.
+	for _, q := range []string{"meeting", "MEETING", "Meeting", "mEeTiNg", "eEtI", "EETI"} {
+		for name, sort := range map[string][]note.SortField{
+			"default sort":   nil,
+			"title sort":     {{Field: note.SortTitle}},
+			"updatedAt asc":  {{Field: note.SortUpdatedAt}},
+			"title,-updated": {{Field: note.SortTitle}, {Field: note.SortUpdatedAt, Desc: true}},
+		} {
+			var got []string
+			res, err := s.List(context.Background(), note.ListParams{Query: q, Page: 1, Limit: 100, Sort: sort})
+			if err != nil {
+				t.Fatalf("%s %q: %v", name, q, err)
+			}
+			for _, it := range res.Items {
+				if strings.HasSuffix(it.Title, " "+m) {
+					got = append(got, strings.TrimSuffix(it.Title, " "+m))
+				}
+			}
+			if len(got) != len(want) {
+				t.Errorf("%s, q=%q: found %v, want all of %v", name, q, got, want)
+			}
+		}
+	}
+
+	// Casing of the *marker* must not matter either.
+	if got := searchTitles(t, s, strings.ToUpper(m), m); len(got) != 5 {
+		t.Errorf("upper-cased marker found %d of 5 notes", len(got))
+	}
+}
+
+func TestSearchIsCaseInsensitiveForNonASCII(t *testing.T) {
+	s, pool := setup(t)
+	m := uniq(t)
+
+	cases := []struct{ title, query string }{
+		{"Café Münster", "CAFÉ"},
+		{"ÉCOLE normale", "école"},
+		{"Привет мир", "ПРИВЕТ"},
+		{"straße", "STRASSE"}, // not a case fold in ILIKE: must NOT match (documents the limit)
+	}
+	for _, c := range cases {
+		create(t, s, c.title+" "+m, "")
+	}
+
+	for _, c := range cases[:3] {
+		got := searchItemsAll(t, s, c.query, m)
+		if len(got) != 1 {
+			var ctype string
+			_ = pool.QueryRow(context.Background(),
+				`SELECT datctype FROM pg_database WHERE datname = current_database()`).Scan(&ctype)
+			t.Errorf("search %q should find %q (found %d). Non-ASCII case folding depends on the "+
+				"database's LC_CTYPE, which is %q here; it must be a UTF-8 locale, not C/POSIX",
+				c.query, c.title, len(got), ctype)
+		}
+	}
+	if got := searchItemsAll(t, s, "STRASSE", m); len(got) != 0 {
+		t.Errorf("ß is not case-folded to SS by ILIKE; got %d matches", len(got))
+	}
+}
+
+func TestSortByTitleIsCaseInsensitive(t *testing.T) {
+	s, _ := setup(t)
+	m := uniq(t)
+
+	// With a case-sensitive (byte order) collation the capitalised titles would
+	// all sort before the lower-case ones: Apple, Dates, banana, cherry.
+	for _, title := range []string{"banana", "Apple", "cherry", "Dates", "apple pie", "Banana split"} {
+		create(t, s, title+" "+m, "")
+	}
+
+	asc := []string{"Apple", "apple pie", "banana", "Banana split", "cherry", "Dates"}
+	for name, q := range map[string]string{"with search": m, "without search": ""} {
+		t.Run(name, func(t *testing.T) {
+			got := searchTitlesAll(t, s, q, m, note.SortField{Field: note.SortTitle})
+			if fmt.Sprint(got) != fmt.Sprint(asc) {
+				t.Errorf("title asc = %v\nwant       %v", got, asc)
+			}
+
+			got = searchTitlesAll(t, s, q, m, note.SortField{Field: note.SortTitle, Desc: true})
+			rev := make([]string, len(asc))
+			for i, v := range asc {
+				rev[len(asc)-1-i] = v
+			}
+			if fmt.Sprint(got) != fmt.Sprint(rev) {
+				t.Errorf("title desc = %v\nwant        %v", got, rev)
+			}
+		})
+	}
+}
+
+// searchTitlesAll pages through every result so the check also works for the
+// unfiltered list on a database that already holds many notes.
+func searchTitlesAll(t *testing.T, s *store.Store, q, marker string, sort ...note.SortField) []string {
+	t.Helper()
+	var out []string
+	for page := 1; ; page++ {
+		res, err := s.List(context.Background(), note.ListParams{Query: q, Page: page, Limit: 100, Sort: sort})
+		if err != nil {
+			t.Fatalf("List page %d: %v", page, err)
+		}
+		for _, it := range res.Items {
+			if strings.HasSuffix(it.Title, " "+marker) {
+				out = append(out, strings.TrimSuffix(it.Title, " "+marker))
+			}
+		}
+		if page >= note.TotalPages(res.Total, 100) {
+			return out
+		}
+	}
+}
+
+// TestEverySortCombination checks all 12 valid sort expressions, with and
+// without a search filter (so all four SQL queries), against an ordering
+// computed independently in Go.
+func TestEverySortCombination(t *testing.T) {
+	s, _ := setup(t)
+	m := uniq(t)
+
+	// Equal titles when lower-cased force the second key and the id tiebreak.
+	for _, title := range []string{"Bravo", "alpha", "Charlie", "bravo", "Alpha", "delta", "ALPHA"} {
+		create(t, s, title+" "+m, "")
+		time.Sleep(3 * time.Millisecond)
+	}
+	// Reshuffle updated_at so it differs from creation order.
+	all := searchItemsAll(t, s, m, m)
+	for _, i := range []int{2, 5, 0} {
+		if err := s.Update(context.Background(), all[i].ID, all[i].Title, "edited"); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(3 * time.Millisecond)
+	}
+	items := searchItemsAll(t, s, m, m) // current state, including new updated_at values
+
+	fields := []string{note.SortTitle, note.SortUpdatedAt}
+	var combos [][]note.SortField
+	for _, f := range fields {
+		for _, d := range []bool{false, true} {
+			combos = append(combos, []note.SortField{{Field: f, Desc: d}})
+		}
+	}
+	for _, d1 := range []bool{false, true} {
+		for _, d2 := range []bool{false, true} {
+			combos = append(combos,
+				[]note.SortField{{Field: note.SortTitle, Desc: d1}, {Field: note.SortUpdatedAt, Desc: d2}},
+				[]note.SortField{{Field: note.SortUpdatedAt, Desc: d1}, {Field: note.SortTitle, Desc: d2}},
+			)
+		}
+	}
+	if len(combos) != 12 {
+		t.Fatalf("expected 12 combinations, built %d", len(combos))
+	}
+
+	for _, sortBy := range combos {
+		want := expectedOrder(items, sortBy)
+		for name, q := range map[string]string{"search": m, "list": ""} {
+			got := idsOf(searchItemsAll(t, s, q, m, sortBy...))
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Errorf("%s sort %+v:\n got %v\nwant %v", name, sortBy, got, want)
+			}
+		}
+	}
+}
+
+// searchItemsAll returns this run's notes (title ends with the marker), in
+// store order, paging through everything.
+func searchItemsAll(t *testing.T, s *store.Store, q, marker string, sort ...note.SortField) []note.Summary {
+	t.Helper()
+	var out []note.Summary
+	for page := 1; ; page++ {
+		res, err := s.List(context.Background(), note.ListParams{Query: q, Page: page, Limit: 100, Sort: sort})
+		if err != nil {
+			t.Fatalf("List page %d: %v", page, err)
+		}
+		for _, it := range res.Items {
+			if strings.HasSuffix(it.Title, " "+marker) {
+				out = append(out, it)
+			}
+		}
+		if page >= note.TotalPages(res.Total, 100) {
+			return out
+		}
+	}
+}
+
+func idsOf(items []note.Summary) []string {
+	out := make([]string, len(items))
+	for i, it := range items {
+		out[i] = it.ID
+	}
+	return out
+}
+
+// expectedOrder sorts items the way the API contract describes: by each key in
+// turn (title case-insensitively), then by id descending.
+func expectedOrder(items []note.Summary, sortBy []note.SortField) []string {
+	cp := append([]note.Summary(nil), items...)
+	sort.SliceStable(cp, func(i, j int) bool {
+		for _, k := range sortBy {
+			var c int
+			switch k.Field {
+			case note.SortTitle:
+				c = strings.Compare(strings.ToLower(cp[i].Title), strings.ToLower(cp[j].Title))
+			case note.SortUpdatedAt:
+				c = cp[i].UpdatedAt.Compare(cp[j].UpdatedAt)
+			}
+			if c != 0 {
+				if k.Desc {
+					return c > 0
+				}
+				return c < 0
+			}
+		}
+		return cp[i].ID > cp[j].ID
+	})
+	return idsOf(cp)
+}
+
+// TestListSearchSubstringPositions makes sure the match can be anywhere in the
+// title (start, middle, end), in any casing.
+func TestListSearchSubstringPositions(t *testing.T) {
+	s, _ := setup(t)
+	m := uniq(t)
+	id := create(t, s, "Project Alpha "+m, "")
+
+	for _, q := range []string{
+		"PROJECT ALPHA " + m, // whole title
+		"project",            // prefix (other runs' notes may match too; checked below)
+		"ct alpha " + m,      // middle to end
+		"oject al",           // middle
+		strings.ToUpper(m),   // suffix only
+	} {
+		var found bool
+		for page := 1; ; page++ {
+			res, err := s.List(context.Background(), note.ListParams{Query: q, Page: page, Limit: 100,
+				Sort: []note.SortField{{Field: note.SortUpdatedAt, Desc: true}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, it := range res.Items {
+				found = found || it.ID == id
+			}
+			if found || page >= note.TotalPages(res.Total, 100) {
+				break
+			}
+		}
+		if !found {
+			t.Errorf("query %q did not find the note", q)
+		}
 	}
 }
