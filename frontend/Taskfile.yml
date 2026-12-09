@@ -1,0 +1,42 @@
+version: '3'
+
+# Required by AGENTS.md: dev, build, test, lint, gen.
+# Every task pins `dir` to this folder so it behaves the same whether it is run
+# from frontend/ or through the root Taskfile (`task frontend:dev`).
+
+tasks:
+  install:
+    desc: Install npm dependencies
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - npm ci
+
+  dev:
+    desc: Run the Vite dev server on http://localhost:5173
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - npm run dev
+
+  build:
+    desc: Typecheck and build the static site into frontend/dist/
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - npm run build
+
+  test:
+    desc: Run unit tests
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - npm test
+
+  lint:
+    desc: ESLint and typecheck
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - npm run lint
+
+  gen:
+    desc: Regenerate src/api/schema.d.ts from api/openapi.yaml
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - npm run gen
