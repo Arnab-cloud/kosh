@@ -3,7 +3,7 @@ import { Link, useLocation } from "wouter";
 import { updateNote, type Note } from "../api/client";
 import { createAutosaver, type SaveStatus } from "../lib/autosave";
 import { createEditor } from "../editor/editor";
-import { useNotes } from "../notes/NotesContext";
+import { touchRecent } from "../lib/recent";
 import { useNote } from "../notes/useNote";
 import { Back } from "./Icons";
 
@@ -14,7 +14,7 @@ export function NoteEditor({ id }: { id: string }) {
   return (
     <section className="note">
       <header className="note-bar">
-        <Link href="/" className="back" aria-label="Back to notes"><Back /></Link>
+        <Link href="/" className="back"><Back /> Home</Link>
       </header>
       <div className="scroll">
         <div className="column">
@@ -40,7 +40,6 @@ const STATUS_TEXT: Record<SaveStatus, string> = {
 };
 
 function Editor({ note }: { note: Note }) {
-  const { refresh } = useNotes();
   const [, navigate] = useLocation();
   const [title, setTitle] = useState(note.title);
   const [status, setStatus] = useState<SaveStatus>("saved");
@@ -59,7 +58,7 @@ function Editor({ note }: { note: Note }) {
       save: async (v) => {
         if (!v.title.trim()) throw new Error("Add a title to save");
         await updateNote(note.id, { title: v.title.trim(), body: v.body });
-        refresh(); // stable identity, safe to capture once
+        touchRecent(note.id, v.title.trim());
       },
     }),
   );
@@ -78,6 +77,7 @@ function Editor({ note }: { note: Note }) {
       onSave: () => void saver.flush(),
     });
     editor.current = ed;
+    touchRecent(note.id, note.title);
     // Fresh notes start as "Untitled": select it so typing replaces it.
     if (note.title === "Untitled" && !note.body) titleInput.current?.select();
     else ed.focusEnd();
@@ -137,7 +137,7 @@ function Editor({ note }: { note: Note }) {
   return (
     <section className="note">
       <header className="note-bar">
-        <Link href={`/n/${note.id}`} className="back" aria-label="Back to note"><Back /></Link>
+        <Link href={`/n/${note.id}`} className="back"><Back /> Back</Link>
         <span className={"bar-meta status " + status} role="status" title={problem}>
           {STATUS_TEXT[status]}
           {problem && <> · {problem}</>}

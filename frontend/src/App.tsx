@@ -1,12 +1,10 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Route, Switch } from "wouter";
+import { Route, Switch, useLocation } from "wouter";
 import { setUnauthorizedHandler, token } from "./api/client";
 import { ConnectingBanner } from "./components/ConnectingBanner";
 import { NoteView } from "./components/NoteView";
-import { Sidebar } from "./components/Sidebar";
-import { useActiveNoteId } from "./lib/route";
+import { Home } from "./components/Home";
 import { TokenGate } from "./components/TokenGate";
-import { NotesProvider, useNotes } from "./notes/NotesContext";
 
 // CodeMirror is the heaviest dependency and is only needed when editing.
 const NoteEditor = lazy(() => import("./components/NoteEditor").then((m) => ({ default: m.NoteEditor })));
@@ -29,43 +27,40 @@ export default function App() {
   return (
     <>
       <ConnectingBanner />
-      {authed ? (
-        <NotesProvider>
-          <Shell onSignOut={signOut} />
-        </NotesProvider>
-      ) : (
-        <TokenGate onDone={() => setAuthed(true)} />
-      )}
+      {authed ? <Routes onSignOut={signOut} /> : <TokenGate onDone={() => setAuthed(true)} />}
     </>
   );
 }
 
-function Shell({ onSignOut }: { onSignOut: () => void }) {
-  const onNote = useActiveNoteId() !== null;
-  return (
-    // On narrow screens only one of list / note is visible at a time.
-    <div className={"shell" + (onNote ? " has-note" : "")}>
-      <Sidebar onSignOut={onSignOut} />
-      <main className="main">
-        <Switch>
-          <Route path="/n/:id/edit">{(p) => <Suspense fallback={null}><NoteEditor key={p.id} id={p.id} /></Suspense>}</Route>
-          <Route path="/n/:id">{(p) => <NoteView key={p.id} id={p.id} />}</Route>
-          <Route><Welcome /></Route>
-        </Switch>
-      </main>
-    </div>
-  );
-}
+function Routes({ onSignOut }: { onSignOut: () => void }) {
+  const [loc, navigate] = useLocation();
 
-function Welcome() {
-  const { status, total, q } = useNotes();
+  // Cmd/Ctrl+K from a note goes to search. (Home handles it itself.)
   useEffect(() => {
-    document.title = "Kosh";
-  }, []);
-  const none = status === "ready" && total === 0 && !q;
+    if (loc === "/") return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        navigate("/");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [loc, navigate]);
+
   return (
-    <div className="welcome">
-      <p>{none ? "Your first note starts with “New note”." : "Pick a note, or search with Ctrl K."}</p>
-    </div>
+    <Switch>
+      <Route path="/n/:id/edit">
+        {(p) => (
+          <Suspense fallback={null}>
+            <NoteEditor key={p.id} id={p.id} />
+          </Suspense>
+        )}
+      </Route>
+      <Route path="/n/:id">{(p) => <NoteView key={p.id} id={p.id} />}</Route>
+      <Route>
+        <Home onSignOut={onSignOut} />
+      </Route>
+    </Switch>
   );
 }

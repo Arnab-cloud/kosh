@@ -23,13 +23,18 @@ It is not baked into the bundle, so the deployed site contains no secrets.
 | `src/api/client.ts` | Typed `fetch` wrapper: bearer token, RFC 9457 errors, 70 s timeout, cold-start signal |
 | `src/lib/autosave.ts` | Autosave state machine (15 s, only when dirty, one save in flight). No React. |
 | `src/editor/editor.ts` | CodeMirror 6 setup. No React. Lazy-loaded, since only editing needs it. |
-| `src/notes/` | Notes list/search state and the single-note loader |
-| `src/components/` | Thin React shell: sidebar, read view, editor view, token gate |
+| `src/lib/recent.ts` | "Recent" notes: id, title and last-opened time in `localStorage` (this browser only, max 12) |
+| `src/notes/` | Debounced search hook and the single-note loader |
+| `src/components/` | Thin React shell: landing page, read view, editor view, token gate |
 
 ## Using it
+The landing page (`/`) has a search box, a **New note** button and your recently opened notes.
+On a fresh browser, where nothing has been opened yet, it shows the latest notes from the API instead.
+Search is by title; `↑`/`↓` then `Enter` opens a result, `Esc` clears.
+
 | | |
 |---|---|
-| `Ctrl/Cmd+K` | Search |
+| `Ctrl/Cmd+K` | Go to search (from anywhere) |
 | `Ctrl/Cmd+E` | Toggle edit / read |
 | `Ctrl/Cmd+S` | Save now (autosave also runs every 15 s while there are unsaved changes, and when you leave) |
 
